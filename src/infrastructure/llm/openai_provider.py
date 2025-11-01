@@ -4,7 +4,7 @@ Concrete implementation using OpenAI's API.
 """
 from typing import List, Optional
 
-import openai
+from openai import AsyncOpenAI
 
 from ...application.interfaces import ILLMProvider, LLMMessage, LLMResponse
 
@@ -22,14 +22,13 @@ class OpenAIProvider(ILLMProvider):
         organization: Optional[str] = None,
     ):
         """Initialize OpenAI provider with API credentials."""
-        self._api_key = api_key
         self._model = model
-        self._organization = organization
         
-        # Configure OpenAI client
-        openai.api_key = api_key
-        if organization:
-            openai.organization = organization
+        # Create async OpenAI client (v1.0+ API)
+        self._client = AsyncOpenAI(
+            api_key=api_key,
+            organization=organization,
+        )
     
     async def generate_response(
         self,
@@ -45,8 +44,8 @@ class OpenAIProvider(ILLMProvider):
                 for msg in messages
             ]
             
-            # Call OpenAI API
-            response = await openai.ChatCompletion.acreate(
+            # Call OpenAI API (v1.0+ syntax)
+            response = await self._client.chat.completions.create(
                 model=self._model,
                 messages=openai_messages,
                 temperature=temperature,
@@ -56,7 +55,7 @@ class OpenAIProvider(ILLMProvider):
             # Extract response data
             choice = response.choices[0]
             content = choice.message.content
-            token_usage = response.usage.total_tokens
+            token_usage = response.usage.total_tokens if response.usage else 0
             finish_reason = choice.finish_reason
             
             return LLMResponse(
@@ -93,7 +92,7 @@ class OpenAIProvider(ILLMProvider):
                 },
             ]
             
-            response = await openai.ChatCompletion.acreate(
+            response = await self._client.chat.completions.create(
                 model=self._model,
                 messages=messages,
                 temperature=0.3,

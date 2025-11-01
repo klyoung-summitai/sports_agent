@@ -34,16 +34,16 @@ services:
       timeout: 5s
       retries: 5
 
-  # Ollama (Local LLM)
-  ollama:
-    image: ollama/ollama:latest
-    container_name: sports_agent_llm
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    environment:
-      - OLLAMA_HOST=0.0.0.0
+  # Ollama (Local LLM) - Disabled, using OpenAI instead
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: sports_agent_llm
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   environment:
+  #     - OLLAMA_HOST=0.0.0.0
 
   # Sports Agent API
   api:
@@ -56,9 +56,11 @@ services:
     environment:
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/sports_agent
       - REDIS_URL=redis://redis:6379/0
-      - LLM_PROVIDER=local
+      - LLM_PROVIDER=${LLM_PROVIDER:-openai}
+      - LLM_MODEL=${LLM_MODEL:-gpt-3.5-turbo}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
       - LOCAL_LLM_URL=http://ollama:11434
-      - LOG_LEVEL=INFO
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
     depends_on:
       postgres:
         condition: service_healthy

@@ -26,7 +26,7 @@ from ..infrastructure.persistence import (
     PostgresUserProfileRepository,
     PostgresWorkflowMemoryRepository,
 )
-from ..infrastructure.tools import ESPNTool, MockSportsTool
+from ..infrastructure.tools import ESPNTool, MockSportsTool, TheSportsDBTool
 
 
 class Container:
@@ -94,8 +94,9 @@ class Container:
         
         # Initialize tools
         self._tools = [
-            MockSportsTool(),  # Always include mock tool for testing
-            ESPNTool(),  # ESPN API tool
+            # MockSportsTool(),  # Disabled for now
+            # ESPNTool(),  # Disabled for now
+            TheSportsDBTool(),  # TheSportsDB API tool (comprehensive sports data)
         ]
         
         # Initialize LLM provider

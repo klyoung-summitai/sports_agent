@@ -2,11 +2,14 @@
 Domain Service: EntityResolver
 Resolves sports entities (teams, players, games) from natural language.
 """
+import logging
 from abc import ABC, abstractmethod
 from typing import List, Optional
 from uuid import UUID
 
 from ..value_objects import Match, WorkflowMemoryEntry
+
+logger = logging.getLogger(__name__)
 
 
 class ICacheService(ABC):
@@ -72,16 +75,23 @@ class EntityResolver:
         Resolve an entity using the three-tier strategy.
         Returns the best match or None if not found.
         """
+        logger.info(f"Resolving entity: '{query}'")
+        
         # Step 1: Check cache
         cache_key = self._generate_cache_key(query)
         cached_id = await self._cache_service.get(cache_key)
         
         if cached_id:
+            logger.info(f"Found entity in cache: {cached_id}")
             # Try to get full match from tools
             for tool in self._tools:
+                tool_name = tool.__class__.__name__
+                logger.info(f"[TOOL CALL] {tool_name}.fetch_by_id(entity_id='{cached_id}')")
                 try:
                     data = await tool.fetch_by_id(cached_id)
+                    logger.info(f"[TOOL RESPONSE] {tool_name}.fetch_by_id() -> {data}")
                     if data:
+                        logger.info(f"Successfully fetched entity from {tool_name}")
                         return Match(
                             entity_id=cached_id,
                             entity_type=data.get("type", "unknown"),
@@ -89,21 +99,28 @@ class EntityResolver:
                             confidence=1.0,
                             metadata={"source": "cache", "tool": tool.__class__.__name__},
                         )
-                except Exception:
+                except Exception as e:
+                    logger.error(f"[TOOL ERROR] {tool_name}.fetch_by_id() failed: {str(e)}")
                     continue
         
         # Step 2: Check workflow memory
+        logger.info("Checking workflow memory...")
         workflow_match = self._search_workflow_memory(query, workflow_memory)
         if workflow_match:
+            logger.info(f"Found entity in workflow memory: {workflow_match.entity_id}")
             # Cache the result
             await self._cache_service.set(cache_key, workflow_match.entity_id)
             return workflow_match
         
         # Step 3: Tool discovery
+        logger.info("Discovering entity from tools...")
         best_match = await self._discover_from_tools(query)
         if best_match:
+            logger.info(f"Found match via tool discovery: {best_match.name} ({best_match.entity_id})")
             # Cache the result
             await self._cache_service.set(cache_key, best_match.entity_id)
+        else:
+            logger.warning(f"No match found for entity: '{query}'")
         
         return best_match
     
@@ -137,11 +154,19 @@ class EntityResolver:
         all_matches: List[Match] = []
         
         for tool in self._tools:
+            tool_name = tool.__class__.__name__
+            logger.info(f"[TOOL CALL] {tool_name}.discover(query='{query}')")
             try:
                 matches = await tool.discover(query)
+                logger.info(f"[TOOL RESPONSE] {tool_name}.discover() -> {len(matches)} matches")
+                if matches:
+                    # Log first match details
+                    first_match = matches[0]
+                    logger.info(f"[TOOL RESPONSE] Best match: {first_match.name} (confidence: {first_match.confidence}, id: {first_match.entity_id})")
+                logger.debug(f"[TOOL RESPONSE] All matches from {tool_name}: {[m.name for m in matches]}")
                 all_matches.extend(matches)
             except Exception as e:
-                # Log error but continue with other tools
+                logger.error(f"[TOOL ERROR] {tool_name}.discover() failed: {str(e)}")
                 continue
         
         if not all_matches:

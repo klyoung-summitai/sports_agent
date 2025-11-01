@@ -2,6 +2,8 @@
 Presentation Layer: Chat Routes
 FastAPI endpoints for chat functionality.
 """
+import logging
+import traceback
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -12,6 +14,8 @@ from ....application.dtos import ChatRequestDTO
 from ....application.use_cases import ProcessChatMessageUseCase
 from ..dependencies import get_process_chat_use_case
 from ..models import ChatRequest, ChatResponse, Citation, ErrorResponse
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -67,6 +71,10 @@ async def send_message(
         )
     
     except Exception as e:
+        # Log the full error with traceback
+        logger.error(f"Error processing chat message: {str(e)}")
+        logger.error(f"Full traceback:\n{traceback.format_exc()}")
+        
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error processing message: {str(e)}",

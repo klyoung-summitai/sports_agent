@@ -241,12 +241,13 @@ class PostgresWorkflowMemoryRepository(IWorkflowMemoryRepository):
     
     async def save(self, entry: WorkflowMemoryEntry) -> None:
         """Save a workflow memory entry."""
+        import json
         async with self._pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO workflow_memory (
                     session_id, key, value, entity_type, timestamp, metadata
-                ) VALUES ($1, $2, $3, $4, $5, $6)
+                ) VALUES ($1, $2, $3, $4, $5, $6::jsonb)
                 ON CONFLICT (session_id, key) DO UPDATE SET
                     value = EXCLUDED.value,
                     entity_type = EXCLUDED.entity_type,
@@ -258,7 +259,7 @@ class PostgresWorkflowMemoryRepository(IWorkflowMemoryRepository):
                 entry.value,
                 entry.entity_type,
                 entry.timestamp,
-                entry.metadata,
+                json.dumps(entry.metadata),
             )
     
     async def get_by_session(self, session_id: UUID) -> List[WorkflowMemoryEntry]:

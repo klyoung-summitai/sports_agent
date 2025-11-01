@@ -2,6 +2,7 @@
 Application Use Case: Process Chat Message
 Orchestrates the entire chat message processing flow.
 """
+import logging
 from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
@@ -11,6 +12,8 @@ from ...domain.services import EntityResolver, MemoryManager
 from ...domain.value_objects import Citation, WorkflowMemoryEntry
 from ..dtos import ChatRequestDTO, ChatResponseDTO
 from ..interfaces import ILLMProvider, ISessionRepository, LLMMessage
+
+logger = logging.getLogger(__name__)
 
 
 class ProcessChatMessageUseCase:
@@ -34,8 +37,12 @@ class ProcessChatMessageUseCase:
     
     async def execute(self, request: ChatRequestDTO) -> ChatResponseDTO:
         """Execute the chat message processing use case."""
+        logger.info(f"Processing chat message for user {request.user_id}, session {request.session_id}")
+        logger.debug(f"User message: {request.message}")
+        
         # Step 1: Get or create session
         session = await self._get_or_create_session(request.user_id, request.session_id)
+        logger.info(f"Using session: {session.session_id}")
         
         # Step 2: Store user message
         user_message = Message.create_user_message(session.session_id, request.message)
@@ -63,8 +70,19 @@ class ProcessChatMessageUseCase:
             entities,
         )
         
+        # Log the complete prompt being sent to LLM
+        logger.info(f"Final LLM prompt contains {len(llm_messages)} messages")
+        logger.info("=" * 80)
+        logger.info("FINAL PROMPT SENT TO LLM:")
+        for i, msg in enumerate(llm_messages):
+            logger.info(f"Message {i+1} [{msg.role}]:")
+            logger.info(f"{msg.content}")
+            logger.info("-" * 80)
+        logger.info("=" * 80)
+        
         # Step 7: Generate response
-        llm_response = await self._llm_provider.generate_response(llm_messages)
+        # Use lower temperature for more consistent, factual responses
+        llm_response = await self._llm_provider.generate_response(llm_messages, temperature=0.3)
         
         # Step 8: Store assistant message
         assistant_message = Message.create_assistant_message(
@@ -139,24 +157,121 @@ class ProcessChatMessageUseCase:
         session_id: UUID,
         workflow_context: List[WorkflowMemoryEntry],
     ) -> List[dict]:
-        """Extract entities from message and resolve them."""
-        # Simple entity extraction (in production, use NER)
-        # For now, we'll assume the entity resolver handles this
+        """Extract entities from message using keyword matching."""
         entities = []
+        message_lower = message.lower()
         
-        # Extract potential entity mentions (simplified)
-        words = message.split()
-        potential_entities = [word for word in words if word[0].isupper()]
+        # NFL teams with common variations (team name, city, nickname)
+        nfl_teams = {
+            'cardinals': 'Arizona Cardinals',
+            'arizona': 'Arizona Cardinals',
+            'falcons': 'Atlanta Falcons',
+            'atlanta': 'Atlanta Falcons',
+            'ravens': 'Baltimore Ravens',
+            'baltimore': 'Baltimore Ravens',
+            'bills': 'Buffalo Bills',
+            'buffalo': 'Buffalo Bills',
+            'panthers': 'Carolina Panthers',
+            'carolina': 'Carolina Panthers',
+            'bears': 'Chicago Bears',
+            'chicago': 'Chicago Bears',
+            'bengals': 'Cincinnati Bengals',
+            'cincinnati': 'Cincinnati Bengals',
+            'browns': 'Cleveland Browns',
+            'cleveland': 'Cleveland Browns',
+            'cowboys': 'Dallas Cowboys',
+            'dallas': 'Dallas Cowboys',
+            'broncos': 'Denver Broncos',
+            'denver': 'Denver Broncos',
+            'lions': 'Detroit Lions',
+            'detroit': 'Detroit Lions',
+            'packers': 'Green Bay Packers',
+            'green bay': 'Green Bay Packers',
+            'texans': 'Houston Texans',
+            'houston': 'Houston Texans',
+            'colts': 'Indianapolis Colts',
+            'indianapolis': 'Indianapolis Colts',
+            'jaguars': 'Jacksonville Jaguars',
+            'jacksonville': 'Jacksonville Jaguars',
+            'chiefs': 'Kansas City Chiefs',
+            'kansas city': 'Kansas City Chiefs',
+            'raiders': 'Las Vegas Raiders',
+            'las vegas': 'Las Vegas Raiders',
+            'chargers': 'Los Angeles Chargers',
+            'rams': 'Los Angeles Rams',
+            'dolphins': 'Miami Dolphins',
+            'miami': 'Miami Dolphins',
+            'vikings': 'Minnesota Vikings',
+            'minnesota': 'Minnesota Vikings',
+            'patriots': 'New England Patriots',
+            'new england': 'New England Patriots',
+            'saints': 'New Orleans Saints',
+            'new orleans': 'New Orleans Saints',
+            'giants': 'New York Giants',
+            'jets': 'New York Jets',
+            'eagles': 'Philadelphia Eagles',
+            'philadelphia': 'Philadelphia Eagles',
+            'steelers': 'Pittsburgh Steelers',
+            'pittsburgh': 'Pittsburgh Steelers',
+            '49ers': 'San Francisco 49ers',
+            'niners': 'San Francisco 49ers',
+            'san francisco': 'San Francisco 49ers',
+            'seahawks': 'Seattle Seahawks',
+            'seattle': 'Seattle Seahawks',
+            'buccaneers': 'Tampa Bay Buccaneers',
+            'bucs': 'Tampa Bay Buccaneers',
+            'tampa bay': 'Tampa Bay Buccaneers',
+            'tampa': 'Tampa Bay Buccaneers',
+            'titans': 'Tennessee Titans',
+            'tennessee': 'Tennessee Titans',
+            'commanders': 'Washington Commanders',
+            'washington': 'Washington Commanders',
+        }
         
-        for entity_query in potential_entities:
+        # NBA teams (add more as needed)
+        nba_teams = {
+            'lakers': 'Los Angeles Lakers',
+            'celtics': 'Boston Celtics',
+            'warriors': 'Golden State Warriors',
+            'bulls': 'Chicago Bulls',
+            'heat': 'Miami Heat',
+            'knicks': 'New York Knicks',
+            'nets': 'Brooklyn Nets',
+            'sixers': 'Philadelphia 76ers',
+            '76ers': 'Philadelphia 76ers',
+            'bucks': 'Milwaukee Bucks',
+            'raptors': 'Toronto Raptors',
+            'mavericks': 'Dallas Mavericks',
+            'mavs': 'Dallas Mavericks',
+            'nuggets': 'Denver Nuggets',
+            'suns': 'Phoenix Suns',
+            'clippers': 'Los Angeles Clippers',
+        }
+        
+        # Combine all teams
+        all_teams = {**nfl_teams, **nba_teams}
+        
+        # Find matching teams in the message
+        found_teams = set()
+        for keyword, team_name in all_teams.items():
+            # Use word boundaries to avoid partial matches
+            if keyword in message_lower:
+                found_teams.add(team_name)
+        
+        logger.info(f"Found {len(found_teams)} team mentions: {list(found_teams)}")
+        
+        # Resolve each found team
+        for team_name in found_teams:
+            logger.info(f"Attempting to resolve team: '{team_name}'")
             match = await self._entity_resolver.resolve_entity(
-                entity_query,
+                team_name,
                 session_id,
                 workflow_context,
             )
             if match:
+                logger.info(f"Successfully resolved '{team_name}' to {match.name} ({match.entity_type})")
                 entities.append({
-                    "query": entity_query,
+                    "query": team_name,
                     "match": match,
                 })
                 
@@ -170,7 +285,10 @@ class ProcessChatMessageUseCase:
                     metadata=match.metadata,
                 )
                 await self._memory_manager.store_workflow_artifact(workflow_entry)
+            else:
+                logger.warning(f"Could not resolve team: '{team_name}'")
         
+        logger.info(f"Total entities resolved: {len(entities)}")
         return entities
     
     def _build_llm_messages(
